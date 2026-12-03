@@ -1,0 +1,31 @@
+ name: Build Ken-Zo Chaos
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar JUCE
+        run: |
+          git clone --depth 1 --branch 8.0.8 https://github.com/juce-framework/JUCE.git JUCE || git clone --depth 1 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Compilar
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j 4
+
+      - name: Empaquetar
+        run: |
+          mkdir out
+          find build -type d \( -name "*.vst3" -o -name "*.component" \) -prune -exec cp -R {} out/ \;
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KenZo-Chaos-mac
+          path: out
