@@ -11,14 +11,18 @@ void PedalLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
     const float cy = (float) y + (float) height * 0.5f;
     const float angle = startAngle + pos * (endAngle - startAngle);
 
-    // Marcas rojas alrededor del mando
-    for (int i = 0; i <= 10; ++i)
+    // Escala de peligro roja, con marcas más contundentes.
+    for (int i = 0; i <= 12; ++i)
     {
-        const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
-        const float tx = cx + std::sin (a) * (radius + 6.0f);
-        const float ty = cy - std::cos (a) * (radius + 6.0f);
-        g.setColour (kRed.withAlpha (0.85f));
-        g.fillEllipse (tx - 1.5f, ty - 1.5f, 3.0f, 3.0f);
+        const float a = startAngle + (float) i / 12.0f * (endAngle - startAngle);
+        const float inner = radius + 3.0f;
+        const float outer = radius + (i % 3 == 0 ? 13.0f : 8.0f);
+        const float x1 = cx + std::sin (a) * inner;
+        const float y1 = cy - std::cos (a) * inner;
+        const float x2 = cx + std::sin (a) * outer;
+        const float y2 = cy - std::cos (a) * outer;
+        g.setColour (kRed.withAlpha (i % 3 == 0 ? 1.0f : 0.72f));
+        g.drawLine (x1, y1, x2, y2, i % 3 == 0 ? 2.8f : 1.6f);
     }
 
     // Sombra
@@ -36,6 +40,8 @@ void PedalLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
 
     g.setColour (juce::Colour (0xff2a2a2a));
     g.drawEllipse (cx - radius * 0.62f, cy - radius * 0.62f, radius * 1.24f, radius * 1.24f, 1.5f);
+    g.setColour (kRed.withAlpha (0.55f));
+    g.drawEllipse (cx - radius * 0.86f, cy - radius * 0.86f, radius * 1.72f, radius * 1.72f, 1.0f);
 
     // Indicador
     juce::Path p;
@@ -60,11 +66,13 @@ void Footswitch::paint (juce::Graphics& g)
                                              false));
     g.fillEllipse (c);
 
-    g.setColour (on ? kRed : juce::Colour (0xff1a1a1a));
-    g.drawEllipse (c.reduced (4.0f), 3.0f);
+    g.setColour (on ? juce::Colour (0xffff3038) : kRed.withAlpha (0.9f));
+    g.drawEllipse (c.reduced (4.0f), on ? 5.0f : 3.0f);
 
-    g.setColour (juce::Colour (0xff202020));
+    g.setColour (juce::Colour (0xff090909));
     g.fillEllipse (c.reduced (d * 0.32f));
+    g.setColour (juce::Colours::white.withAlpha (on ? 0.8f : 0.22f));
+    g.drawEllipse (c.reduced (d * 0.32f), 1.0f);
 }
 
 //==============================================================================
@@ -100,7 +108,7 @@ KenZoChaosEditor::KenZoChaosEditor (KenZoChaosProcessor& p)
         addAndMakeVisible (*l);
     }
 
-    setSize (480, 680);
+    setSize (520, 700);
     startTimerHz (30);
 }
 
@@ -124,7 +132,8 @@ void KenZoChaosEditor::setupKnob (Knob& k, const juce::String& name, const juce:
 
     k.label.setText (name, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
-    k.label.setColour (juce::Label::textColourId, kRed);
+    k.label.setColour (juce::Label::textColourId, juce::Colour (0xffff3942));
+    k.label.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
     addAndMakeVisible (k.label);
 
     k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -192,6 +201,35 @@ void KenZoChaosEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2c2c2c));
     g.drawRoundedRectangle (box, 16.0f, 3.0f);
 
+    // Identidad más agresiva: bisel rojo, franjas de advertencia y marcas de corte.
+    g.setColour (kRed.withAlpha (0.95f));
+    g.drawRoundedRectangle (box.reduced (5.0f), 13.0f, 1.5f);
+    auto warning = juce::Rectangle<float> (box.getX() + 18.0f, box.getY() + 28.0f,
+                                            box.getWidth() - 36.0f, 7.0f);
+    g.saveState();
+    g.reduceClipRegion (warning.toNearestInt());
+    g.setColour (juce::Colour (0xffb5121b));
+    for (float x = warning.getX() - 20.0f; x < warning.getRight() + 20.0f; x += 22.0f)
+    {
+        juce::Path stripe;
+        stripe.startNewSubPath (x, warning.getBottom());
+        stripe.lineTo (x + 9.0f, warning.getY());
+        g.strokePath (stripe, juce::PathStrokeType (4.0f));
+    }
+    g.restoreState();
+
+    g.setColour (juce::Colour (0xffff3038).withAlpha (0.8f));
+    juce::Path slash;
+    slash.startNewSubPath (box.getX() + 22.0f, box.getY() + 145.0f);
+    slash.lineTo (box.getX() + 39.0f, box.getY() + 128.0f);
+    slash.lineTo (box.getX() + 50.0f, box.getY() + 128.0f);
+    g.strokePath (slash, juce::PathStrokeType (3.0f));
+    juce::Path slash2;
+    slash2.startNewSubPath (box.getRight() - 22.0f, box.getY() + 145.0f);
+    slash2.lineTo (box.getRight() - 39.0f, box.getY() + 128.0f);
+    slash2.lineTo (box.getRight() - 50.0f, box.getY() + 128.0f);
+    g.strokePath (slash2, juce::PathStrokeType (3.0f));
+
     // Tornillos
     g.setColour (juce::Colour (0xff3a3a3a));
     const float sx[2] = { box.getX() + 16.0f, box.getRight() - 16.0f };
@@ -202,16 +240,16 @@ void KenZoChaosEditor::paint (juce::Graphics& g)
 
     // Logo: KEN-ZO + CHAOS con el LED dentro de la "O"
     auto logo = logoArea;
-    g.setColour (kRed);
-    g.setFont (15.0f);
-    g.drawText ("KEN-ZO", logo.removeFromTop (22), juce::Justification::centred);
+    g.setColour (juce::Colour (0xffff3038));
+    g.setFont (juce::Font (juce::FontOptions (17.0f, juce::Font::bold)));
+    g.drawText ("KEN-ZO // NOISE DIVISION", logo.removeFromTop (22), juce::Justification::centred);
 
     const char letters[5] = { 'C', 'H', 'A', 'O', 'S' };
     const int cellW = 58;
     const int startX = logo.getCentreX() - (cellW * 5) / 2;
     const float led = proc.ledLevel.load();
 
-    g.setFont (54.0f);
+    g.setFont (juce::Font (juce::FontOptions (58.0f, juce::Font::bold)));
     for (int i = 0; i < 5; ++i)
     {
         juce::Rectangle<int> cell (startX + i * cellW, logo.getY(), cellW, logo.getHeight());
@@ -240,6 +278,11 @@ void KenZoChaosEditor::paint (juce::Graphics& g)
                         juce::Justification::centred);
         }
     }
+
+    g.setColour (juce::Colour (0xff8e171e));
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText ("PITCH DESTRUCTION  /  UNSTABLE BY DESIGN", getLocalBounds().reduced (18).removeFromBottom (18),
+                juce::Justification::centred);
 }
 
 void KenZoChaosEditor::resized()
