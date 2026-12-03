@@ -1,4 +1,5 @@
- name: Build Ken-Zo Chaos
+
+name: Build Ken-Zo Chaos
 
 on:
   push:
@@ -7,12 +8,13 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Descargar JUCE
-        run: |
-          git clone --depth 1 --branch 8.0.8 https://github.com/juce-framework/JUCE.git JUCE || git clone --depth 1 https://github.com/juce-framework/JUCE.git JUCE
+        run: git clone --depth 1 --branch 8.0.8 https://github.com/juce-framework/JUCE.git JUCE
 
       - name: Compilar
         run: |
@@ -21,11 +23,12 @@ jobs:
 
       - name: Empaquetar
         run: |
-          mkdir out
+          mkdir -p out
           find build -type d \( -name "*.vst3" -o -name "*.component" \) -prune -exec cp -R {} out/ \;
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - name: Pujar plugins
+        uses: actions/upload-artifact@v4
         with:
           name: KenZo-Chaos-mac
-          path: out
+          path: out/
