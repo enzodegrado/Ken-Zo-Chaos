@@ -68,5 +68,11 @@ private:
     KzBender panicB, chaosB;
     juce::Random rng;
 
+    // Estat intern del motor de brutícia: soroll, crackles i feedback.
+    std::array<float, 2> feedbackState { 0.0f, 0.0f };
+    std::array<float, 2> previousNoise { 0.0f, 0.0f };
+    float crackleEnvelope = 0.0f;
+    int crackleCountdown = 1;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KenZoChaosProcessor)
 };
