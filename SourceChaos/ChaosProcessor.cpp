@@ -34,7 +34,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "grit", 1 }, "Grit",
-        NormalisableRange<float> (0.0f, 100.0f, 1.0f), 15.0f, unitAttrs ("%", 0)));
+        NormalisableRange<float> (0.0f, 100.0f, 1.0f), 35.0f, unitAttrs ("%", 0)));
 
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "blend", 1 }, "Blend",
@@ -87,6 +87,10 @@ void KenZoChaosProcessor::prepareToPlay (double sampleRate, int)
     curSt = 0.0f;
     engSm = 0.0f;
     fmPhase = 0.0f;
+    feedbackState.fill (0.0f);
+    previousNoise.fill (0.0f);
+    crackleEnvelope = 0.0f;
+    crackleCountdown = 1;
     panicB = KzBender();
     chaosB = KzBender();
 }
@@ -170,8 +174,12 @@ void KenZoChaosProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float fmDepth  = speed * 3.0f;
 
     const float grit     = gritParam->load() * 0.01f;
-    const float drive    = 1.0f + 9.0f * grit;
-    const float gritNorm = 1.0f / std::sqrt (drive);
+    // La seccio Grit combina fuzz dur, soroll filtrat, crackles i feedback.
+    const float drive    = 1.0f + 34.0f * grit * grit;
+    const float gritNorm = 1.0f / std::sqrt (1.0f + 5.0f * grit);
+    const float noiseAmt = 0.34f * grit * grit;
+    const float crackleAmt = 0.95f * grit;
+    const float feedbackAmt = 0.72f * grit;
     const float blend    = blendParam->load() * 0.01f;
     const float outGain  = juce::Decibels::decibelsToGain (outputParam->load());
 
@@ -210,6 +218,16 @@ void KenZoChaosProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         const float wetAmt = blend * engSm;
 
+        // Els crackles apareixen com a petits esclats irregulars, no com un tremolo regular.
+        if (--crackleCountdown <= 0)
+        {
+            const float density = 0.015f + 0.22f * grit;
+            crackleEnvelope = (rng.nextFloat() < density) ? (0.35f + 0.65f * rng.nextFloat()) : 0.0f;
+            const float nextSeconds = 0.003f + 0.075f * rng.nextFloat();
+            crackleCountdown = juce::jmax (1, (int) (sr * nextSeconds));
+        }
+        crackleEnvelope *= 0.9975f;
+
         for (int ch = 0; ch < numCh; ++ch)
         {
             float* data = buffer.getWritePointer (ch);
@@ -218,10 +236,34 @@ void KenZoChaosProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             const float in = data[i];
             buf[(size_t) writePos] = in;
 
-            float wet = readTap (buf, writePos, d1) * w1 + readTap (buf, writePos, d2) * w2;
-            wet = std::tanh (wet * drive) * gritNorm;
+            float pitchWet = readTap (buf, writePos, d1) * w1 + readTap (buf, writePos, d2) * w2;
 
-            data[i] = (in * (1.0f - wetAmt) + wet * wetAmt) * outGain;
+            // Feedback no lineal: crea colas ásperas, limitado para evitar runaway.
+            const float fb = feedbackState[(size_t) ch];
+            float driven = pitchWet + fb * feedbackAmt;
+
+            // Asimetría + soft clipping muy fuerte + un toque de foldback.
+            const float asym = driven + 0.12f * grit * driven * driven;
+            float fuzz = std::tanh (asym * drive);
+            const float fold = std::sin (asym * (1.0f + 18.0f * grit));
+            fuzz = (fuzz * 0.78f + fold * (0.22f * grit)) * gritNorm;
+
+            // Ruido blanco ligeramente high-pass para obtener una textura más áspera.
+            const float white = rng.nextFloat() * 2.0f - 1.0f;
+            const float hiss = white - previousNoise[(size_t) ch] * 0.72f;
+            previousNoise[(size_t) ch] = white;
+            const float noise = hiss * noiseAmt;
+
+            // Chasquido breve con polaridad y amplitud aleatorias.
+            const float crackle = (rng.nextFloat() * 2.0f - 1.0f)
+                                * crackleEnvelope * crackleAmt * 0.42f;
+
+            float dirty = fuzz + noise + crackle;
+            dirty = juce::jlimit (-1.8f, 1.8f, dirty);
+            feedbackState[(size_t) ch] = juce::jlimit (-1.25f, 1.25f,
+                                                       dirty * (0.18f + 0.30f * grit));
+
+            data[i] = (in * (1.0f - wetAmt) + dirty * wetAmt) * outGain;
         }
 
         if (++writePos >= bufSize)
